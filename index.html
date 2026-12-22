@@ -15,11 +15,7 @@ h2{font-size:22px;line-height:1.3;font-weight:400;color:#444;margin:0 0 28px}
 #stars button:focus-visible{outline:2px solid #111}
 #stars svg{display:block;width:100%;fill:#fff;stroke:#b5b5b5;stroke-width:1.2;stroke-linejoin:round;transition:fill .15s,stroke .15s}
 #stars .on svg{fill:#ffc700;stroke:#e8ae00}
-#send{margin-top:28px;padding:12px 36px;border:0;font:inherit;cursor:pointer;border-radius:999px;background:#111;color:#fff;text-decoration:none;visibility:hidden}
-#send.ready{visibility:visible}
-#send:focus-visible{outline:2px solid #111;outline-offset:3px}
 p{margin:16px 0 0;min-height:24px;color:#595959}
-#stars button:disabled{cursor:default}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -27,15 +23,15 @@ p{margin:16px 0 0;min-height:24px;color:#595959}
 <h1>Rate me</h1>
 <h2 lang="he" dir="rtl">הרצאת "ובחרת בחיים"</h2>
 <div id="stars" role="group" aria-label="Rating from 1 to 5 stars"></div>
-<button type="button" id="send">Send</button>
 <p id="msg" role="status"></p>
 <script>
 {
 // Ratings go to the "Stars" question of this Google Form.
 const FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSdDW1brHEW92HnqDTj2DITwnLDlfOWBEL5GGmPivJvf1F0osg/formResponse';
 const FIELD = 'entry.625767122';
-const box = document.getElementById('stars'), send = document.getElementById('send'), msg = document.getElementById('msg');
+const box = document.getElementById('stars'), msg = document.getElementById('msg');
 let rating = 0;
+let queue = Promise.resolve();
 
 box.innerHTML = [1,2,3,4,5].map(n =>
   `<button type="button" id="star-${n}" aria-pressed="false" aria-label="${n} star${n > 1 ? 's' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.4 9.5l6.7-.9z"/></svg></button>`).join('');
@@ -47,26 +43,31 @@ function show(n) {
     b.classList.toggle('on', i < n);
     b.setAttribute('aria-pressed', String(i + 1 === n));
   });
-  send.classList.toggle('ready', n > 0);
-  msg.textContent = '';
 }
-buttons.forEach((b, i) => b.addEventListener('click', () => show(rating === i + 1 ? 0 : i + 1)));
 
-send.addEventListener('click', async () => {
-  buttons.forEach(b => b.disabled = true);
-  send.disabled = true;
+// A form answer can't be edited or deleted from here, so a change is sent as a new
+// answer that names the one it replaces: "4", then "2 (changed from 4)" or "0 (removed 4)".
+function submit(from, to) {
+  const answer = !from ? `${to}` : to ? `${to} (changed from ${from})` : `0 (removed ${from})`;
   msg.textContent = 'Sending…';
-  try {
-    // Google does not let the page read its reply, so only a network failure is detectable.
-    await fetch(FORM, { method: 'POST', mode: 'no-cors', body: new URLSearchParams({ [FIELD]: rating }) });
-    send.classList.remove('ready');
-    msg.textContent = 'Thanks! Your rating was sent.';
-  } catch {
-    buttons.forEach(b => b.disabled = false);
-    send.disabled = false;
-    msg.textContent = "Couldn't send. Check your connection and try again.";
-  }
-});
+  queue = queue.then(async () => {
+    let text;
+    try {
+      // Google does not let the page read its reply, so only a network failure is detectable.
+      await fetch(FORM, { method: 'POST', mode: 'no-cors', keepalive: true, body: new URLSearchParams({ [FIELD]: answer }) });
+      text = to ? 'Thanks! Your rating was sent.' : 'Rating removed.';
+    } catch {
+      text = "Couldn't send. Check your connection and reload the page.";
+    }
+    if (rating === to) msg.textContent = text;
+  });
+}
+
+buttons.forEach((b, i) => b.addEventListener('click', () => {
+  const from = rating, to = from === i + 1 ? 0 : i + 1;
+  show(to);
+  submit(from, to);
+}));
 }
 </script>
 </body>
